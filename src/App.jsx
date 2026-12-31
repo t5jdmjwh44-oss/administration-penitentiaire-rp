@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
   Shield, LayoutDashboard, Users, UserRound, ClipboardList, LogOut,
-  Plus, Menu, Clock, Building2, X, Pencil, Truck
+  Plus, Menu, Clock, Building2, X, Pencil, Truck, Archive, RotateCcw
 } from 'lucide-react';
 
 const supabase = createClient(
@@ -54,6 +54,7 @@ export default function App() {
   const [adminCode, setAdminCode] = useState('');
   const [page, setPage] = useState('dashboard');
   const [detenus, setDetenus] = useState([]);
+  const [archives, setArchives] = useState([]);
   const [agents, setAgents] = useState([]);
   const [extractions, setExtractions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -78,8 +79,13 @@ export default function App() {
       supabase.from('extractions').select('*').order('date_extraction', { ascending: false })
     ]);
 
-    if (d.error) setMessage(`Lecture détenus : ${d.error.message}`);
-    else setDetenus(d.data || []);
+    if (d.error) {
+      setMessage(`Lecture détenus : ${d.error.message}`);
+    } else {
+      const toutesLesFiches = d.data || [];
+      setDetenus(toutesLesFiches.filter(item => item.archive !== true));
+      setArchives(toutesLesFiches.filter(item => item.archive === true));
+    }
 
     if (a.error) setMessage(`Lecture agents : ${a.error.message}`);
     else setAgents(a.data || []);
@@ -135,7 +141,6 @@ export default function App() {
     setLoading(true);
     setMessage('');
 
-    // Seuls les champs modifiables sont envoyés à Supabase.
     const donnees = {
       nom: form.nom,
       prenom: form.prenom,
@@ -201,6 +206,77 @@ export default function App() {
     setMessage('');
   }
 
+  async function archiverDetenu(d) {
+    const motif = window.prompt(
+      `Motif d'archivage pour ${d.prenom} ${d.nom} :`,
+      'Fin de peine'
+    );
+
+    if (motif === null) return;
+
+    if (!motif.trim()) {
+      setMessage('Veuillez indiquer un motif d’archivage.');
+      return;
+    }
+
+    const confirmer = window.confirm(
+      `Archiver définitivement la fiche de ${d.prenom} ${d.nom} ?\n\nLa fiche et ses extractions seront conservées dans les archives.`
+    );
+
+    if (!confirmer) return;
+
+    setLoading(true);
+    setMessage('');
+
+    const { error } = await supabase
+      .from('detenus')
+      .update({
+        archive: true,
+        date_archivage: new Date().toISOString(),
+        motif_archivage: motif.trim()
+      })
+      .eq('id', d.id);
+
+    if (error) {
+      setMessage(`Erreur lors de l’archivage : ${error.message}`);
+    } else {
+      setMessage(`La fiche de ${d.prenom} ${d.nom} a été archivée.`);
+      setFormOpen(false);
+      await chargerDonnees();
+    }
+
+    setLoading(false);
+  }
+
+  async function restaurerDetenu(d) {
+    const confirmer = window.confirm(
+      `Restaurer ${d.prenom} ${d.nom} dans le registre des détenus actifs ?`
+    );
+
+    if (!confirmer) return;
+
+    setLoading(true);
+    setMessage('');
+
+    const { error } = await supabase
+      .from('detenus')
+      .update({
+        archive: false,
+        date_archivage: null,
+        motif_archivage: null
+      })
+      .eq('id', d.id);
+
+    if (error) {
+      setMessage(`Erreur lors de la restauration : ${error.message}`);
+    } else {
+      setMessage(`La fiche de ${d.prenom} ${d.nom} a été restaurée.`);
+      await chargerDonnees();
+    }
+
+    setLoading(false);
+  }
+
   async function enregistrerExtraction(e) {
     e.preventDefault();
     setLoading(true);
@@ -234,7 +310,6 @@ export default function App() {
     setLoading(false);
   }
 
-  // Enregistrer le retour du détenu après son extraction.
   async function notifierRetour(extractionId) {
     const confirmer = window.confirm(
       'Confirmer le retour du détenu au pénitencier ?'
@@ -310,6 +385,7 @@ export default function App() {
   const navigation = [
     { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
     { id: 'detenus', label: 'Registre des détenus', icon: Users },
+    { id: 'archives', label: 'Archives des détenus', icon: Archive },
     { id: 'extractions', label: 'Extractions', icon: Truck },
     { id: 'agents', label: 'Registre des agents', icon: UserRound },
     { id: 'historique', label: 'Historique', icon: ClipboardList }
@@ -511,6 +587,15 @@ export default function App() {
                   <Pencil size={16} />
                   Modifier
                 </button>
+
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => archiverDetenu(d)}
+                >
+                  <Archive size={16} />
+                  Archiver
+                </button>
               </div>
             ))}
 
@@ -646,6 +731,45 @@ export default function App() {
           </section>
         )}
 
+        {page === 'archives' && (
+          <section className="panel">
+            <div className="panel-heading">
+              <h1>Archives des détenus</h1>
+              <span>{archives.length} fiche(s) archivée(s)</span>
+            </div>
+
+            {archives.map(d => (
+              <div className="list-row" key={d.id}>
+                <div>
+                  <strong>{d.prenom} {d.nom}</strong>
+                  <small>{d.id_definitif || 'Sans ID définitif'}</small>
+                  <small>Motif : {d.motif_archivage || 'Non renseigné'}</small>
+                  <small>
+                    Archivé le : {d.date_archivage
+                      ? new Date(d.date_archivage).toLocaleString('fr-FR')
+                      : 'Date non renseignée'}
+                  </small>
+                </div>
+
+                <span>{d.statut}</span>
+
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => restaurerDetenu(d)}
+                >
+                  <RotateCcw size={16} />
+                  Restaurer
+                </button>
+              </div>
+            ))}
+
+            {!archives.length && (
+              <p className="muted">Aucun détenu archivé pour le moment.</p>
+            )}
+          </section>
+        )}
+
         {page === 'extractions' && (
           <section className="panel">
             <div className="panel-heading">
@@ -663,7 +787,7 @@ export default function App() {
             </div>
 
             {extractions.map(x => {
-              const d = detenus.find(item => item.id === x.detenu_id);
+              const d = [...detenus, ...archives].find(item => item.id === x.detenu_id);
 
               return (
                 <div className="list-row" key={x.id}>
