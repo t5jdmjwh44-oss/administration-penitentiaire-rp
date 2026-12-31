@@ -725,44 +725,80 @@ export default function App() {
                     value={form.id_definitif || ''}
                     onChange={champ}
                   />
-                                    <input
-                    type="datetime-local"
-                    required
-                    value={extractionForm.date_extraction}
-                    onChange={e =>
-                      setExtractionForm({
-                        ...extractionForm,
-                        date_extraction: e.target.value
-                      })
-                    }
+                                    <label>Statut</label>
+                  <select name="statut" value={form.statut} onChange={champ}>
+                    {statuts.map(s => <option key={s}>{s}</option>)}
+                  </select>
+
+                  <label>Service de transfert</label>
+                  <select
+                    name="service_transfert"
+                    value={form.service_transfert || ''}
+                    onChange={champ}
+                  >
+                    <option value="">Sélectionner</option>
+                    <option>Police nationale</option>
+                    <option>Gendarmerie nationale</option>
+                    <option>ERIS</option>
+                    <option>Administration pénitentiaire</option>
+                  </select>
+
+                  <label>Lieu de récupération</label>
+                  <select
+                    name="lieu_recuperation"
+                    value={form.lieu_recuperation || ''}
+                    onChange={champ}
+                  >
+                    <option value="">Sélectionner</option>
+                    <option>Commissariat de police</option>
+                    <option>Gendarmerie</option>
+                  </select>
+
+                  <label>Situation judiciaire</label>
+                  <select
+                    name="statut_judiciaire"
+                    value={form.statut_judiciaire || 'En attente de jugement'}
+                    onChange={champ}
+                  >
+                    <option>En attente de jugement</option>
+                    <option>Jugement effectué</option>
+                    <option>Condamné</option>
+                  </select>
+
+                  <label>Durée de peine</label>
+                  <input
+                    name="duree_peine"
+                    value={form.duree_peine || ''}
+                    onChange={champ}
+                    placeholder="Ex : 10 jours"
                   />
 
-                  <label>Agent responsable</label>
+                  <label>Date et heure de libération prévue</label>
                   <input
-                    value={extractionForm.agent_responsable}
-                    onChange={e =>
-                      setExtractionForm({
-                        ...extractionForm,
-                        agent_responsable: e.target.value
-                      })
-                    }
-                    placeholder={`${agent.prenom} ${agent.nom}`}
+                    type="datetime-local"
+                    name="liberation_prevue"
+                    value={form.liberation_prevue || ''}
+                    onChange={champ}
                   />
 
                   <label>Observations</label>
                   <textarea
-                    rows="3"
-                    value={extractionForm.observations}
-                    onChange={e =>
-                      setExtractionForm({
-                        ...extractionForm,
-                        observations: e.target.value
-                      })
-                    }
+                    name="observations"
+                    rows="4"
+                    value={form.observations || ''}
+                    onChange={champ}
                   />
 
                   <button type="submit" disabled={loading}>
-                    Enregistrer l'extraction
+                    {loading
+                      ? 'Enregistrement...'
+                      : editingDetenu
+                        ? 'Enregistrer les modifications'
+                        : 'Enregistrer le détenu'}
+                  </button>
+
+                  <button type="button" onClick={() => setFormOpen(false)}>
+                    Annuler
                   </button>
                 </form>
               </div>
@@ -770,206 +806,169 @@ export default function App() {
           </section>
         )}
 
-        {page === 'agents' && (
+        {page === 'archives' && (
           <section className="panel">
             <div className="panel-heading">
-              <h1>Registre des agents</h1>
-
-              {isAdmin && (
-                <button onClick={() => setAgentCreateOpen(true)}>
-                  <Plus size={17} />
-                  Ajouter un agent
-                </button>
-              )}
+              <h1>Archives des détenus</h1>
+              <span>{archives.length} fiche(s) archivée(s)</span>
             </div>
 
-            {agents.map(a => (
-              <div className="list-row" key={a.id}>
+            {archives.map(d => (
+              <div className="list-row" key={d.id}>
                 <div>
-                  <strong>{a.prenom} {a.nom}</strong>
-                  <small>RIO : {a.rio}</small>
+                  <strong>{d.prenom} {d.nom}</strong>
+                  <small>{d.id_definitif || 'Sans ID définitif'}</small>
+                  <small>Motif : {d.motif_archivage || 'Non renseigné'}</small>
+                  <small>
+                    Archivé le : {d.date_archivage
+                      ? new Date(d.date_archivage).toLocaleString('fr-FR')
+                      : 'Date non renseignée'}
+                  </small>
                 </div>
 
-                <span>{a.grade}</span>
-                <span>{a.statut}</span>
+                <span>{d.statut}</span>
 
-                {isAdmin && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingAgent(a);
-                        setAgentForm({
-                          grade: a.grade,
-                          statut: a.statut
-                        });
-                      }}
-                    >
-                      <Pencil size={16} />
-                      Modifier
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => supprimerAgent(a)}
-                    >
-                      <Trash2 size={16} />
-                      Supprimer
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => restaurerDetenu(d)}
+                >
+                  <RotateCcw size={16} />
+                  Restaurer
+                </button>
               </div>
             ))}
 
-            {editingAgent && (
-              <div className="detenu-form">
-                <div className="panel-heading">
-                  <h2>Modifier l'agent</h2>
-                  <button onClick={() => setEditingAgent(null)}>
-                    <X size={17} />
-                    Fermer
-                  </button>
-                </div>
-
-                <form onSubmit={enregistrerAgent}>
-                  <label>Grade</label>
-                  <select
-                    value={agentForm.grade}
-                    onChange={e =>
-                      setAgentForm({
-                        ...agentForm,
-                        grade: e.target.value
-                      })
-                    }
-                  >
-                    <option>Recrue</option>
-                    <option>Surveillant</option>
-                    <option>Surveillant principal</option>
-                    <option>Brigadier</option>
-                    <option>Major</option>
-                    <option>Lieutenant</option>
-                    <option>Capitaine</option>
-                    <option>Commandant</option>
-                    <option>Directeur</option>
-                  </select>
-
-                  <label>Statut</label>
-                  <select
-                    value={agentForm.statut}
-                    onChange={e =>
-                      setAgentForm({
-                        ...agentForm,
-                        statut: e.target.value
-                      })
-                    }
-                  >
-                    <option>En fonction</option>
-                    <option>En repos</option>
-                    <option>En congé</option>
-                    <option>Inactif</option>
-                  </select>
-
-                  <button type="submit" disabled={loading}>
-                    Enregistrer les modifications
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {agentCreateOpen && (
-              <div className="detenu-form">
-                <div className="panel-heading">
-                  <h2>Ajouter un agent</h2>
-                  <button onClick={() => setAgentCreateOpen(false)}>
-                    <X size={17} />
-                    Fermer
-                  </button>
-                </div>
-
-                <form onSubmit={ajouterAgent}>
-                  <label>Nom</label>
-                  <input
-                    required
-                    value={newAgent.nom}
-                    onChange={e =>
-                      setNewAgent({
-                        ...newAgent,
-                        nom: e.target.value
-                      })
-                    }
-                  />
-
-                  <label>Prénom</label>
-                  <input
-                    required
-                    value={newAgent.prenom}
-                    onChange={e =>
-                      setNewAgent({
-                        ...newAgent,
-                        prenom: e.target.value
-                      })
-                    }
-                  />
-
-                  <label>RIO</label>
-                  <input
-                    required
-                    value={newAgent.rio}
-                    onChange={e =>
-                      setNewAgent({
-                        ...newAgent,
-                        rio: e.target.value
-                      })
-                    }
-                  />
-
-                  <label>Grade</label>
-                  <select
-                    value={newAgent.grade}
-                    onChange={e =>
-                      setNewAgent({
-                        ...newAgent,
-                        grade: e.target.value
-                      })
-                    }
-                  >
-                    <option>Recrue</option>
-                    <option>Surveillant</option>
-                    <option>Surveillant principal</option>
-                    <option>Brigadier</option>
-                    <option>Major</option>
-                    <option>Lieutenant</option>
-                    <option>Capitaine</option>
-                    <option>Commandant</option>
-                    <option>Directeur</option>
-                  </select>
-
-                  <label>Statut</label>
-                  <select
-                    value={newAgent.statut}
-                    onChange={e =>
-                      setNewAgent({
-                        ...newAgent,
-                        statut: e.target.value
-                      })
-                    }
-                  >
-                    <option>En fonction</option>
-                    <option>En repos</option>
-                    <option>En congé</option>
-                    <option>Inactif</option>
-                  </select>
-
-                  <button type="submit" disabled={loading}>
-                    Ajouter l'agent
-                  </button>
-                </form>
-              </div>
+            {!archives.length && (
+              <p className="muted">Aucun détenu archivé pour le moment.</p>
             )}
           </section>
         )}
-                          <input
+
+        {page === 'extractions' && (
+          <section className="panel">
+            <div className="panel-heading">
+              <h1>Registre des extractions</h1>
+
+              <button
+                onClick={() => {
+                  setExtractionForm(initialExtraction);
+                  setExtractionOpen(true);
+                }}
+              >
+                <Plus size={17} />
+                Nouvelle extraction
+              </button>
+            </div>
+
+            {extractions.map(x => {
+              const d = [...detenus, ...archives].find(item => item.id === x.detenu_id);
+
+              return (
+                <div className="list-row" key={x.id}>
+                  <div>
+                    <strong>
+                      {d
+                        ? `${d.prenom} ${d.nom}`
+                        : `Détenu #${x.detenu_id}`}
+                    </strong>
+
+                    <small>Destination : {x.destination}</small>
+
+                    <small>
+                      Agent responsable : {x.agent_responsable || 'Non renseigné'}
+                    </small>
+
+                    <small>
+                      Date de départ : {
+                        x.date_extraction
+                          ? new Date(x.date_extraction).toLocaleString('fr-FR')
+                          : 'Non renseignée'
+                      }
+                    </small>
+
+                    {x.retour_effectue ? (
+                      <small>
+                        Retour effectué le : {
+                          x.date_retour
+                            ? new Date(x.date_retour).toLocaleString('fr-FR')
+                            : 'Date non renseignée'
+                        }
+                      </small>
+                    ) : (
+                      <small>Retour en attente</small>
+                    )}
+                  </div>
+
+                  {x.retour_effectue ? (
+                    <span>Retour effectué</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => notifierRetour(x.id)}
+                    >
+                      Notifier le retour
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+
+            {!extractions.length && (
+              <p className="muted">Aucune extraction enregistrée.</p>
+            )}
+
+            {extractionOpen && (
+              <div className="detenu-form">
+                <div className="panel-heading">
+                  <h2>Nouvelle extraction</h2>
+
+                  <button
+                    type="button"
+                    onClick={() => setExtractionOpen(false)}
+                  >
+                    <X size={17} />
+                    Fermer
+                  </button>
+                </div>
+
+                <form onSubmit={enregistrerExtraction}>
+                  <label>Détenu concerné</label>
+                  <select
+                    required
+                    value={extractionForm.detenu_id}
+                    onChange={e =>
+                      setExtractionForm({
+                        ...extractionForm,
+                        detenu_id: e.target.value
+                      })
+                    }
+                  >
+                    <option value="">Sélectionner un détenu</option>
+                    {detenus.map(d => (
+                      <option key={d.id} value={d.id}>
+                        {d.prenom} {d.nom}
+                      </option>
+                    ))}
+                  </select>
+
+                  <label>Destination</label>
+                  <select
+                    value={extractionForm.destination}
+                    onChange={e =>
+                      setExtractionForm({
+                        ...extractionForm,
+                        destination: e.target.value
+                      })
+                    }
+                  >
+                    <option>Hôpital</option>
+                    <option>Tribunal</option>
+                  </select>
+
+                  <label>Date et heure</label>
+                                    <input
                     type="datetime-local"
                     required
                     value={extractionForm.date_extraction}
