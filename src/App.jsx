@@ -84,8 +84,9 @@ export default function App() {
     if (a.error) setMessage(`Lecture agents : ${a.error.message}`);
     else setAgents(a.data || []);
 
-    if (!x.error) setExtractions(x.data || []);
-    else if (x.error.code !== '42P01') {
+    if (!x.error) {
+      setExtractions(x.data || []);
+    } else if (x.error.code !== '42P01') {
       setMessage(`Lecture extractions : ${x.error.message}`);
     }
   }
@@ -134,8 +135,7 @@ export default function App() {
     setLoading(true);
     setMessage('');
 
-    // Seuls les champs modifiables sont envoyés.
-    // Les colonnes id et created_at ne sont jamais envoyées.
+    // Seuls les champs modifiables sont envoyés à Supabase.
     const donnees = {
       nom: form.nom,
       prenom: form.prenom,
@@ -154,13 +154,8 @@ export default function App() {
     };
 
     const request = editingDetenu
-      ? supabase
-          .from('detenus')
-          .update(donnees)
-          .eq('id', editingDetenu.id)
-      : supabase
-          .from('detenus')
-          .insert([donnees]);
+      ? supabase.from('detenus').update(donnees).eq('id', editingDetenu.id)
+      : supabase.from('detenus').insert([donnees]);
 
     const { error } = await request;
 
@@ -179,7 +174,6 @@ export default function App() {
     setForm(initialForm);
     setEditingDetenu(null);
     setFormOpen(false);
-
     await chargerDonnees();
     setLoading(false);
   }
@@ -187,7 +181,6 @@ export default function App() {
   function ouvrirModificationDetenu(d) {
     setEditingDetenu(d);
 
-    // On reprend uniquement les champs du formulaire.
     setForm({
       ...initialForm,
       nom: d.nom || '',
@@ -237,8 +230,36 @@ export default function App() {
     setMessage('Extraction enregistrée.');
     setExtractionForm(initialExtraction);
     setExtractionOpen(false);
-
     await chargerDonnees();
+    setLoading(false);
+  }
+
+  // Enregistrer le retour du détenu après son extraction.
+  async function notifierRetour(extractionId) {
+    const confirmer = window.confirm(
+      'Confirmer le retour du détenu au pénitencier ?'
+    );
+
+    if (!confirmer) return;
+
+    setLoading(true);
+    setMessage('');
+
+    const { error } = await supabase
+      .from('extractions')
+      .update({
+        retour_effectue: true,
+        date_retour: new Date().toISOString()
+      })
+      .eq('id', extractionId);
+
+    if (error) {
+      setMessage(`Erreur lors de la notification du retour : ${error.message}`);
+    } else {
+      setMessage('Retour du détenu enregistré avec succès.');
+      await chargerDonnees();
+    }
+
     setLoading(false);
   }
 
@@ -366,8 +387,7 @@ export default function App() {
             <div>
               <strong>{agent.prenom} {agent.nom}</strong>
               <small>
-                {agent.grade}
-                {isAdmin ? ' — Administrateur' : ''}
+                {agent.grade}{isAdmin ? ' — Administrateur' : ''}
               </small>
             </div>
           </div>
@@ -518,20 +538,10 @@ export default function App() {
 
                 <form onSubmit={enregistrerDetenu}>
                   <label>Nom</label>
-                  <input
-                    name="nom"
-                    value={form.nom}
-                    onChange={champ}
-                    required
-                  />
+                  <input name="nom" value={form.nom} onChange={champ} required />
 
                   <label>Prénom</label>
-                  <input
-                    name="prenom"
-                    value={form.prenom}
-                    onChange={champ}
-                    required
-                  />
+                  <input name="prenom" value={form.prenom} onChange={champ} required />
 
                   <label>Date de naissance</label>
                   <input
@@ -556,14 +566,8 @@ export default function App() {
                   />
 
                   <label>Statut</label>
-                  <select
-                    name="statut"
-                    value={form.statut}
-                    onChange={champ}
-                  >
-                    {statuts.map(s => (
-                      <option key={s}>{s}</option>
-                    ))}
+                  <select name="statut" value={form.statut} onChange={champ}>
+                    {statuts.map(s => <option key={s}>{s}</option>)}
                   </select>
 
                   <label>Service de transfert</label>
@@ -633,10 +637,7 @@ export default function App() {
                         : 'Enregistrer le détenu'}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setFormOpen(false)}
-                  >
+                  <button type="button" onClick={() => setFormOpen(false)}>
                     Annuler
                   </button>
                 </form>
@@ -672,16 +673,45 @@ export default function App() {
                         ? `${d.prenom} ${d.nom}`
                         : `Détenu #${x.detenu_id}`}
                     </strong>
+
+                    <small>Destination : {x.destination}</small>
+
                     <small>
-                      {x.destination} — {x.agent_responsable || 'Agent non renseigné'}
+                      Agent responsable : {x.agent_responsable || 'Non renseigné'}
                     </small>
+
+                    <small>
+                      Date de départ : {
+                        x.date_extraction
+                          ? new Date(x.date_extraction).toLocaleString('fr-FR')
+                          : 'Non renseignée'
+                      }
+                    </small>
+
+                    {x.retour_effectue ? (
+                      <small>
+                        Retour effectué le : {
+                          x.date_retour
+                            ? new Date(x.date_retour).toLocaleString('fr-FR')
+                            : 'Date non renseignée'
+                        }
+                      </small>
+                    ) : (
+                      <small>Retour en attente</small>
+                    )}
                   </div>
 
-                  <span>
-                    {x.date_extraction
-                      ? new Date(x.date_extraction).toLocaleString('fr-FR')
-                      : ''}
-                  </span>
+                  {x.retour_effectue ? (
+                    <span>Retour effectué</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => notifierRetour(x.id)}
+                    >
+                      Notifier le retour
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -776,9 +806,7 @@ export default function App() {
                   />
 
                   <button type="submit" disabled={loading}>
-                    {loading
-                      ? 'Enregistrement...'
-                      : 'Enregistrer l’extraction'}
+                    {loading ? 'Enregistrement...' : 'Enregistrer l’extraction'}
                   </button>
                 </form>
               </div>
