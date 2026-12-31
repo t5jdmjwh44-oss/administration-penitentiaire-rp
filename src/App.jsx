@@ -2,8 +2,8 @@
 import React, { useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
-  Shield, LayoutDashboard, Users, UserRound, ClipboardList,
-  LogOut, Plus, Menu, Clock, Building2, X, Pencil, Truck
+  Shield, LayoutDashboard, Users, UserRound, ClipboardList, LogOut,
+  Plus, Menu, Clock, Building2, X, Pencil, Truck
 } from 'lucide-react';
 
 const supabase = createClient(
@@ -40,38 +40,31 @@ const initialExtraction = {
   observations: ''
 };
 
-function dateLocale(value) {
+const toLocalDateTime = value => {
   if (!value) return '';
-  const date = new Date(value);
-  const local = new Date(
-    date.getTime() - date.getTimezoneOffset() * 60000
-  );
+  const d = new Date(value);
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
-}
+};
 
 export default function App() {
   const [rio, setRio] = useState('');
   const [agent, setAgent] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminCode, setAdminCode] = useState('');
-
   const [page, setPage] = useState('dashboard');
   const [detenus, setDetenus] = useState([]);
   const [agents, setAgents] = useState([]);
   const [extractions, setExtractions] = useState([]);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
-
   const [formOpen, setFormOpen] = useState(false);
   const [editingDetenu, setEditingDetenu] = useState(null);
   const [form, setForm] = useState(initialForm);
-
   const [extractionOpen, setExtractionOpen] = useState(false);
   const [extractionForm, setExtractionForm] = useState(initialExtraction);
-
   const [editingAgent, setEditingAgent] = useState(null);
   const [agentForm, setAgentForm] = useState({
     grade: '',
@@ -80,38 +73,20 @@ export default function App() {
 
   async function chargerDonnees() {
     const [d, a, x] = await Promise.all([
-      supabase
-        .from('detenus')
-        .select('*')
-        .order('created_at', { ascending: false }),
-
-      supabase
-        .from('agents')
-        .select('*')
-        .order('nom'),
-
-      supabase
-        .from('extractions')
-        .select('*')
-        .order('date_extraction', { ascending: false })
+      supabase.from('detenus').select('*').order('created_at', { ascending: false }),
+      supabase.from('agents').select('*').order('nom'),
+      supabase.from('extractions').select('*').order('date_extraction', { ascending: false })
     ]);
 
-    if (d.error) {
-      setMessage('Erreur détenus : ' + d.error.message);
-    } else {
-      setDetenus(d.data || []);
-    }
+    if (d.error) setMessage(`Lecture détenus : ${d.error.message}`);
+    else setDetenus(d.data || []);
 
-    if (a.error) {
-      setMessage('Erreur agents : ' + a.error.message);
-    } else {
-      setAgents(a.data || []);
-    }
+    if (a.error) setMessage(`Lecture agents : ${a.error.message}`);
+    else setAgents(a.data || []);
 
-    if (!x.error) {
-      setExtractions(x.data || []);
-    } else if (x.error.code !== '42P01') {
-      setMessage('Erreur extractions : ' + x.error.message);
+    if (!x.error) setExtractions(x.data || []);
+    else if (x.error.code !== '42P01') {
+      setMessage(`Lecture extractions : ${x.error.message}`);
     }
   }
 
@@ -124,7 +99,7 @@ export default function App() {
       code_rio: rio.trim()
     });
 
-    if (error || !data || !data.length) {
+    if (error || !data?.length) {
       setError('RIO incorrect ou agent inactif.');
       setLoading(false);
       return;
@@ -137,8 +112,7 @@ export default function App() {
 
   async function verifierAdmin() {
     const code = window.prompt('Code administrateur :');
-
-    if (!code) return;
+    if (!code) return false;
 
     const { data, error } = await supabase.rpc('verifier_admin', {
       code_rio: rio.trim(),
@@ -147,12 +121,12 @@ export default function App() {
 
     if (error || data !== true) {
       setMessage('Code administrateur incorrect ou accès refusé.');
-      return;
+      return false;
     }
 
     setAdminCode(code);
     setIsAdmin(true);
-    setMessage('Accès administrateur activé.');
+    return true;
   }
 
   async function enregistrerDetenu(e) {
@@ -160,37 +134,46 @@ export default function App() {
     setLoading(true);
     setMessage('');
 
+    // Seuls les champs modifiables sont envoyés.
+    // Les colonnes id et created_at ne sont jamais envoyées.
     const donnees = {
-      ...form,
+      nom: form.nom,
+      prenom: form.prenom,
       date_naissance: form.date_naissance || null,
+      id_partie: form.id_partie || null,
+      id_definitif: form.id_definitif || null,
+      statut: form.statut,
+      service_transfert: form.service_transfert || null,
+      lieu_recuperation: form.lieu_recuperation || null,
+      statut_judiciaire: form.statut_judiciaire,
+      duree_peine: form.duree_peine || null,
       liberation_prevue: form.liberation_prevue
         ? new Date(form.liberation_prevue).toISOString()
-        : null
+        : null,
+      observations: form.observations || null
     };
 
-    let resultat;
+    const request = editingDetenu
+      ? supabase
+          .from('detenus')
+          .update(donnees)
+          .eq('id', editingDetenu.id)
+      : supabase
+          .from('detenus')
+          .insert([donnees]);
 
-    if (editingDetenu) {
-      resultat = await supabase
-        .from('detenus')
-        .update(donnees)
-        .eq('id', editingDetenu.id);
-    } else {
-      resultat = await supabase
-        .from('detenus')
-        .insert([donnees]);
-    }
+    const { error } = await request;
 
-    if (resultat.error) {
-      setMessage('Erreur : ' + resultat.error.message);
+    if (error) {
+      setMessage(`Erreur : ${error.message}`);
       setLoading(false);
       return;
     }
 
     setMessage(
       editingDetenu
-        ? 'Fiche détenu modifiée avec succès.'
-        : 'Fiche détenu enregistrée avec succès.'
+        ? 'Fiche détenu modifiée.'
+        : 'Fiche détenu enregistrée.'
     );
 
     setForm(initialForm);
@@ -204,11 +187,21 @@ export default function App() {
   function ouvrirModificationDetenu(d) {
     setEditingDetenu(d);
 
+    // On reprend uniquement les champs du formulaire.
     setForm({
       ...initialForm,
-      ...d,
+      nom: d.nom || '',
+      prenom: d.prenom || '',
       date_naissance: d.date_naissance || '',
-      liberation_prevue: dateLocale(d.liberation_prevue)
+      id_partie: d.id_partie || '',
+      id_definitif: d.id_definitif || '',
+      statut: d.statut || statuts[0],
+      service_transfert: d.service_transfert || '',
+      lieu_recuperation: d.lieu_recuperation || '',
+      statut_judiciaire: d.statut_judiciaire || 'En attente de jugement',
+      duree_peine: d.duree_peine || '',
+      liberation_prevue: toLocalDateTime(d.liberation_prevue),
+      observations: d.observations || ''
     });
 
     setFormOpen(true);
@@ -236,12 +229,12 @@ export default function App() {
       .insert([donnees]);
 
     if (error) {
-      setMessage('Erreur : ' + error.message);
+      setMessage(`Erreur : ${error.message}`);
       setLoading(false);
       return;
     }
 
-    setMessage('Extraction enregistrée avec succès.');
+    setMessage('Extraction enregistrée.');
     setExtractionForm(initialExtraction);
     setExtractionOpen(false);
 
@@ -268,9 +261,9 @@ export default function App() {
     });
 
     if (error) {
-      setMessage('Erreur : ' + error.message);
+      setMessage(`Erreur : ${error.message}`);
     } else {
-      setMessage('Agent modifié avec succès.');
+      setMessage('Agent modifié.');
       setEditingAgent(null);
       await chargerDonnees();
     }
@@ -294,31 +287,11 @@ export default function App() {
   }
 
   const navigation = [
-    {
-      id: 'dashboard',
-      label: 'Tableau de bord',
-      icon: LayoutDashboard
-    },
-    {
-      id: 'detenus',
-      label: 'Registre des détenus',
-      icon: Users
-    },
-    {
-      id: 'extractions',
-      label: 'Extractions',
-      icon: Truck
-    },
-    {
-      id: 'agents',
-      label: 'Registre des agents',
-      icon: UserRound
-    },
-    {
-      id: 'historique',
-      label: 'Historique',
-      icon: ClipboardList
-    }
+    { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+    { id: 'detenus', label: 'Registre des détenus', icon: Users },
+    { id: 'extractions', label: 'Extractions', icon: Truck },
+    { id: 'agents', label: 'Registre des agents', icon: UserRound },
+    { id: 'historique', label: 'Historique', icon: ClipboardList }
   ];
 
   if (!agent) {
@@ -330,19 +303,12 @@ export default function App() {
           </div>
 
           <p className="eyebrow">PORTAIL PROFESSIONNEL RP</p>
-
-          <h1>
-            Administration
-            <br />
-            pénitentiaire
-          </h1>
-
+          <h1>Administration<br />pénitentiaire</h1>
           <p className="muted">
             Connectez-vous avec votre identifiant RIO.
           </p>
 
           <label>Identifiant RIO</label>
-
           <input
             value={rio}
             onChange={e => setRio(e.target.value)}
@@ -367,11 +333,7 @@ export default function App() {
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <div className="side-brand">
           <Shield />
-          <span>
-            ADMINISTRATION
-            <br />
-            PÉNITENTIAIRE
-          </span>
+          <span>ADMINISTRATION<br />PÉNITENTIAIRE</span>
         </div>
 
         <p className="nav-caption">ESPACE DE TRAVAIL</p>
@@ -382,11 +344,7 @@ export default function App() {
           return (
             <button
               key={item.id}
-              className={
-                page === item.id
-                  ? 'nav-item active'
-                  : 'nav-item'
-              }
+              className={page === item.id ? 'nav-item active' : 'nav-item'}
               onClick={() => {
                 setPage(item.id);
                 setMenuOpen(false);
@@ -402,14 +360,11 @@ export default function App() {
         <div className="sidebar-bottom">
           <div className="profile">
             <div className="avatar">
-              {agent.prenom?.[0]}
-              {agent.nom?.[0]}
+              {agent.prenom?.[0]}{agent.nom?.[0]}
             </div>
 
             <div>
-              <strong>
-                {agent.prenom} {agent.nom}
-              </strong>
+              <strong>{agent.prenom} {agent.nom}</strong>
               <small>
                 {agent.grade}
                 {isAdmin ? ' — Administrateur' : ''}
@@ -475,9 +430,7 @@ export default function App() {
                 <Building2 />
                 <span>En détention</span>
                 <strong>
-                  {detenus.filter(
-                    d => d.statut === 'En détention'
-                  ).length}
+                  {detenus.filter(d => d.statut === 'En détention').length}
                 </strong>
               </article>
 
@@ -494,16 +447,12 @@ export default function App() {
               {detenus.length ? (
                 detenus.slice(0, 5).map(d => (
                   <div className="list-row" key={d.id}>
-                    <strong>
-                      {d.prenom} {d.nom}
-                    </strong>
+                    <strong>{d.prenom} {d.nom}</strong>
                     <span>{d.statut}</span>
                   </div>
                 ))
               ) : (
-                <p className="muted">
-                  Aucun détenu enregistré.
-                </p>
+                <p className="muted">Aucun détenu enregistré.</p>
               )}
             </section>
           </>
@@ -529,12 +478,8 @@ export default function App() {
             {detenus.map(d => (
               <div className="list-row" key={d.id}>
                 <div>
-                  <strong>
-                    {d.prenom} {d.nom}
-                  </strong>
-                  <small>
-                    {d.id_definitif || 'Sans ID définitif'}
-                  </small>
+                  <strong>{d.prenom} {d.nom}</strong>
+                  <small>{d.id_definitif || 'Sans ID définitif'}</small>
                 </div>
 
                 <span>{d.statut}</span>
@@ -550,9 +495,7 @@ export default function App() {
             ))}
 
             {!detenus.length && (
-              <p className="muted">
-                Aucun détenu enregistré.
-              </p>
+              <p className="muted">Aucun détenu enregistré.</p>
             )}
 
             {formOpen && (
@@ -650,10 +593,7 @@ export default function App() {
                   <label>Situation judiciaire</label>
                   <select
                     name="statut_judiciaire"
-                    value={
-                      form.statut_judiciaire ||
-                      'En attente de jugement'
-                    }
+                    value={form.statut_judiciaire || 'En attente de jugement'}
                     onChange={champ}
                   >
                     <option>En attente de jugement</option>
@@ -722,9 +662,7 @@ export default function App() {
             </div>
 
             {extractions.map(x => {
-              const d = detenus.find(
-                item => item.id === x.detenu_id
-              );
+              const d = detenus.find(item => item.id === x.detenu_id);
 
               return (
                 <div className="list-row" key={x.id}>
@@ -735,16 +673,13 @@ export default function App() {
                         : `Détenu #${x.detenu_id}`}
                     </strong>
                     <small>
-                      {x.destination} —{' '}
-                      {x.agent_responsable || 'Agent non renseigné'}
+                      {x.destination} — {x.agent_responsable || 'Agent non renseigné'}
                     </small>
                   </div>
 
                   <span>
                     {x.date_extraction
-                      ? new Date(
-                          x.date_extraction
-                        ).toLocaleString('fr-FR')
+                      ? new Date(x.date_extraction).toLocaleString('fr-FR')
                       : ''}
                   </span>
                 </div>
@@ -752,9 +687,7 @@ export default function App() {
             })}
 
             {!extractions.length && (
-              <p className="muted">
-                Aucune extraction enregistrée.
-              </p>
+              <p className="muted">Aucune extraction enregistrée.</p>
             )}
 
             {extractionOpen && (
@@ -783,10 +716,7 @@ export default function App() {
                       })
                     }
                   >
-                    <option value="">
-                      Sélectionner un détenu
-                    </option>
-
+                    <option value="">Sélectionner un détenu</option>
                     {detenus.map(d => (
                       <option key={d.id} value={d.id}>
                         {d.prenom} {d.nom}
@@ -862,31 +792,22 @@ export default function App() {
               <h1>Registre des agents</h1>
 
               {!isAdmin && (
-                <button
-                  type="button"
-                  onClick={verifierAdmin}
-                >
+                <button type="button" onClick={verifierAdmin}>
                   Accès administrateur
                 </button>
               )}
 
-              {isAdmin && (
-                <span>Mode administrateur activé</span>
-              )}
+              {isAdmin && <span>Mode administrateur activé</span>}
             </div>
 
             {agents.map(a => (
               <div className="list-row" key={a.id}>
                 <div>
-                  <strong>
-                    {a.prenom} {a.nom}
-                  </strong>
+                  <strong>{a.prenom} {a.nom}</strong>
                   <small>RIO : {a.rio}</small>
                 </div>
 
-                <span>
-                  {a.grade} — {a.statut}
-                </span>
+                <span>{a.grade} — {a.statut}</span>
 
                 {isAdmin && (
                   <button
@@ -910,8 +831,7 @@ export default function App() {
               <div className="detenu-form">
                 <div className="panel-heading">
                   <h2>
-                    Modifier l'agent : {editingAgent.prenom}{' '}
-                    {editingAgent.nom}
+                    Modifier l'agent : {editingAgent.prenom} {editingAgent.nom}
                   </h2>
 
                   <button
@@ -925,7 +845,6 @@ export default function App() {
 
                 <form onSubmit={enregistrerAgent}>
                   <label>Grade</label>
-
                   <select
                     value={agentForm.grade}
                     onChange={e =>
@@ -942,7 +861,6 @@ export default function App() {
                   </select>
 
                   <label>Statut</label>
-
                   <select
                     value={agentForm.statut}
                     onChange={e =>
@@ -969,8 +887,7 @@ export default function App() {
           <section className="panel">
             <h1>Historique</h1>
             <p className="muted">
-              La consultation de l'historique sera configurée
-              dans une prochaine étape.
+              La consultation de l'historique sera configurée dans une prochaine étape.
             </p>
           </section>
         )}
